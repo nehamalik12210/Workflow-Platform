@@ -1,0 +1,276 @@
+{
+  "workflow_id": "loan_approval_v1",
+  "name": "Loan Approval Workflow",
+  "version": "1.0",
+  "description": "End-to-end loan application processing with scoring, risk assessment, and multi-stage evaluation",
+  "idempotency_key_fields": ["applicant_id", "loan_amount", "application_date"],
+  "scoring": {
+    "enabled": true,
+    "pass_threshold": 60,
+    "auto_approve_threshold": 80,
+    "auto_reject_threshold": 30
+  },
+  "input_schema": {
+    "required": ["applicant_id", "full_name", "age", "annual_income", "credit_score", "loan_amount", "loan_purpose", "employment_status", "application_date"],
+    "optional": ["collateral_value", "existing_debt", "guarantor_present"],
+    "types": {
+      "applicant_id": "string",
+      "full_name": "string",
+      "age": "integer",
+      "annual_income": "float",
+      "credit_score": "integer",
+      "loan_amount": "float",
+      "loan_purpose": "string",
+      "employment_status": "string",
+      "application_date": "string",
+      "collateral_value": "float",
+      "existing_debt": "float",
+      "guarantor_present": "boolean"
+    }
+  },
+  "stages": [
+    {
+      "stage_id": "eligibility_check",
+      "name": "Basic Eligibility Check",
+      "type": "rules_evaluation",
+      "order": 1,
+      "on_failure": "reject",
+      "rules": [
+        {
+          "rule_id": "age_check",
+          "name": "Minimum Age Requirement",
+          "condition": "age >= 21",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Applicant must be at least 21 years old"
+        },
+        {
+          "rule_id": "age_max_check",
+          "name": "Maximum Age Requirement",
+          "condition": "age <= 65",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Applicant must be 65 years or younger"
+        },
+        {
+          "rule_id": "valid_employment",
+          "name": "Employment Status Check",
+          "condition": "employment_status in ['employed', 'self_employed', 'business_owner']",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Applicant must be employed or self-employed"
+        },
+        {
+          "rule_id": "min_income",
+          "name": "Minimum Income Threshold",
+          "condition": "annual_income >= 200000",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Minimum annual income of 2,00,000 required"
+        }
+      ]
+    },
+    {
+      "stage_id": "credit_bureau_check",
+      "name": "External Credit Bureau Verification",
+      "type": "external_dependency",
+      "order": 2,
+      "dependency": "credit_bureau_api",
+      "on_failure": "retry",
+      "max_retries": 3,
+      "retry_delay_seconds": 2,
+      "on_retry_exhausted": "manual_review",
+      "rules": [
+        {
+          "rule_id": "credit_score_minimum",
+          "name": "Minimum Credit Score",
+          "condition": "credit_score >= 600",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Credit score below minimum threshold of 600"
+        },
+        {
+          "rule_id": "no_defaults",
+          "name": "No Active Defaults",
+          "condition": "external.has_active_default == false",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Applicant has active loan defaults on record"
+        }
+      ]
+    },
+    {
+      "stage_id": "scoring_engine",
+      "name": "Risk Scoring & Assessment",
+      "type": "scoring",
+      "order": 3,
+      "on_failure": "manual_review",
+      "rules": [
+        {
+          "rule_id": "credit_score_excellent",
+          "name": "Excellent Credit Score",
+          "condition": "credit_score >= 800",
+          "score_impact": 25,
+          "mandatory": false,
+          "description": "Premium credit score bracket"
+        },
+        {
+          "rule_id": "credit_score_good",
+          "name": "Good Credit Score",
+          "condition": "credit_score >= 700 and credit_score < 800",
+          "score_impact": 18,
+          "mandatory": false,
+          "description": "Good credit score bracket"
+        },
+        {
+          "rule_id": "credit_score_fair",
+          "name": "Fair Credit Score",
+          "condition": "credit_score >= 600 and credit_score < 700",
+          "score_impact": 10,
+          "mandatory": false,
+          "description": "Fair credit score bracket"
+        },
+        {
+          "rule_id": "income_very_high",
+          "name": "Very High Income",
+          "condition": "annual_income >= 2000000",
+          "score_impact": 20,
+          "mandatory": false,
+          "description": "Very high income bracket (20L+)"
+        },
+        {
+          "rule_id": "income_high",
+          "name": "High Income",
+          "condition": "annual_income >= 1000000 and annual_income < 2000000",
+          "score_impact": 15,
+          "mandatory": false,
+          "description": "High income bracket (10L-20L)"
+        },
+        {
+          "rule_id": "income_medium",
+          "name": "Medium Income",
+          "condition": "annual_income >= 500000 and annual_income < 1000000",
+          "score_impact": 10,
+          "mandatory": false,
+          "description": "Medium income bracket (5L-10L)"
+        },
+        {
+          "rule_id": "income_base",
+          "name": "Base Income",
+          "condition": "annual_income >= 200000 and annual_income < 500000",
+          "score_impact": 5,
+          "mandatory": false,
+          "description": "Base income bracket (2L-5L)"
+        },
+        {
+          "rule_id": "dti_excellent",
+          "name": "Excellent Debt-to-Income Ratio",
+          "condition": "(loan_amount / annual_income) <= 2.0",
+          "score_impact": 20,
+          "mandatory": false,
+          "description": "Loan is less than 2x annual income"
+        },
+        {
+          "rule_id": "dti_good",
+          "name": "Good Debt-to-Income Ratio",
+          "condition": "(loan_amount / annual_income) > 2.0 and (loan_amount / annual_income) <= 4.0",
+          "score_impact": 12,
+          "mandatory": false,
+          "description": "Loan is 2x-4x annual income"
+        },
+        {
+          "rule_id": "dti_high",
+          "name": "High Debt-to-Income Ratio",
+          "condition": "(loan_amount / annual_income) > 4.0 and (loan_amount / annual_income) <= 6.0",
+          "score_impact": 5,
+          "mandatory": false,
+          "description": "Loan is 4x-6x annual income"
+        },
+        {
+          "rule_id": "has_collateral",
+          "name": "Collateral Present",
+          "condition": "collateral_value is not None and collateral_value >= loan_amount * 0.5",
+          "score_impact": 10,
+          "mandatory": false,
+          "description": "Applicant has collateral worth at least 50% of loan"
+        },
+        {
+          "rule_id": "has_guarantor",
+          "name": "Guarantor Present",
+          "condition": "guarantor_present == true",
+          "score_impact": 8,
+          "mandatory": false,
+          "description": "Loan backed by a guarantor"
+        },
+        {
+          "rule_id": "low_existing_debt",
+          "name": "Low Existing Debt",
+          "condition": "existing_debt is None or existing_debt <= annual_income * 0.3",
+          "score_impact": 7,
+          "mandatory": false,
+          "description": "Existing debt is under 30% of annual income"
+        },
+        {
+          "rule_id": "stable_employment",
+          "name": "Stable Employment Type",
+          "condition": "employment_status == 'employed'",
+          "score_impact": 5,
+          "mandatory": false,
+          "description": "Salaried employment is lowest risk"
+        }
+      ]
+    },
+    {
+      "stage_id": "fraud_check",
+      "name": "Fraud & Compliance Check",
+      "type": "external_dependency",
+      "order": 4,
+      "dependency": "fraud_detection_api",
+      "on_failure": "retry",
+      "max_retries": 2,
+      "retry_delay_seconds": 1,
+      "on_retry_exhausted": "manual_review",
+      "rules": [
+        {
+          "rule_id": "not_blacklisted",
+          "name": "Applicant Not Blacklisted",
+          "condition": "external.is_blacklisted == false",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Applicant is flagged in fraud/compliance database"
+        },
+        {
+          "rule_id": "fraud_risk_low",
+          "name": "Low Fraud Risk Score",
+          "condition": "external.fraud_risk_score <= 30",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Fraud risk score exceeds acceptable threshold"
+        }
+      ]
+    },
+    {
+      "stage_id": "final_decision",
+      "name": "Final Decision",
+      "type": "decision",
+      "order": 5,
+      "on_failure": "manual_review",
+      "rules": [
+        {
+          "rule_id": "score_threshold",
+          "name": "Minimum Score Threshold",
+          "condition": "scoring.total_score >= 60",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Application score below minimum approval threshold"
+        }
+      ]
+    }
+  ],
+  "notifications": {
+    "on_approve": "Send approval letter with loan terms",
+    "on_reject": "Send rejection letter with specific reasons",
+    "on_manual_review": "Assign to loan officer queue",
+    "on_retry": "Log retry attempt and notify ops team"
+  }
+}

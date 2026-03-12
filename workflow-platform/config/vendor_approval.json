@@ -1,0 +1,153 @@
+{
+  "workflow_id": "vendor_approval_v1",
+  "name": "Vendor Approval Workflow",
+  "version": "1.0",
+  "description": "Vendor onboarding and approval workflow with compliance checks",
+  "idempotency_key_fields": ["vendor_id", "application_date"],
+  "scoring": {
+    "enabled": true,
+    "pass_threshold": 55,
+    "auto_approve_threshold": 75,
+    "auto_reject_threshold": 25
+  },
+  "input_schema": {
+    "required": ["vendor_id", "company_name", "gstin", "annual_turnover", "years_in_business", "category", "application_date"],
+    "optional": ["iso_certified", "previous_contracts", "num_employees"],
+    "types": {
+      "vendor_id": "string",
+      "company_name": "string",
+      "gstin": "string",
+      "annual_turnover": "float",
+      "years_in_business": "integer",
+      "category": "string",
+      "application_date": "string",
+      "iso_certified": "boolean",
+      "previous_contracts": "integer",
+      "num_employees": "integer"
+    }
+  },
+  "stages": [
+    {
+      "stage_id": "document_validation",
+      "name": "Document & GSTIN Validation",
+      "type": "rules_evaluation",
+      "order": 1,
+      "on_failure": "reject",
+      "rules": [
+        {
+          "rule_id": "valid_gstin",
+          "name": "Valid GSTIN Format",
+          "condition": "len(gstin) == 15",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Invalid GSTIN format"
+        },
+        {
+          "rule_id": "min_years",
+          "name": "Minimum Years in Business",
+          "condition": "years_in_business >= 2",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Vendor must have at least 2 years of operations"
+        }
+      ]
+    },
+    {
+      "stage_id": "scoring_engine",
+      "name": "Vendor Scoring",
+      "type": "scoring",
+      "order": 2,
+      "on_failure": "manual_review",
+      "rules": [
+        {
+          "rule_id": "high_turnover",
+          "name": "High Annual Turnover",
+          "condition": "annual_turnover >= 10000000",
+          "score_impact": 25,
+          "mandatory": false,
+          "description": "Turnover above 1 crore"
+        },
+        {
+          "rule_id": "medium_turnover",
+          "name": "Medium Annual Turnover",
+          "condition": "annual_turnover >= 1000000 and annual_turnover < 10000000",
+          "score_impact": 15,
+          "mandatory": false
+        },
+        {
+          "rule_id": "experienced_vendor",
+          "name": "Experienced Vendor",
+          "condition": "years_in_business >= 10",
+          "score_impact": 20,
+          "mandatory": false
+        },
+        {
+          "rule_id": "established_vendor",
+          "name": "Established Vendor",
+          "condition": "years_in_business >= 5 and years_in_business < 10",
+          "score_impact": 12,
+          "mandatory": false
+        },
+        {
+          "rule_id": "iso_certified",
+          "name": "ISO Certified",
+          "condition": "iso_certified == true",
+          "score_impact": 20,
+          "mandatory": false
+        },
+        {
+          "rule_id": "prior_contracts",
+          "name": "Prior Contract History",
+          "condition": "previous_contracts is not None and previous_contracts >= 5",
+          "score_impact": 15,
+          "mandatory": false
+        },
+        {
+          "rule_id": "large_workforce",
+          "name": "Large Workforce",
+          "condition": "num_employees is not None and num_employees >= 100",
+          "score_impact": 10,
+          "mandatory": false
+        }
+      ]
+    },
+    {
+      "stage_id": "compliance_check",
+      "name": "External Compliance Verification",
+      "type": "external_dependency",
+      "order": 3,
+      "dependency": "compliance_api",
+      "on_failure": "retry",
+      "max_retries": 3,
+      "retry_delay_seconds": 2,
+      "on_retry_exhausted": "manual_review",
+      "rules": [
+        {
+          "rule_id": "no_litigation",
+          "name": "No Active Litigation",
+          "condition": "external.active_litigation == false",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Vendor has active litigation"
+        }
+      ]
+    },
+    {
+      "stage_id": "final_decision",
+      "name": "Final Decision",
+      "type": "decision",
+      "order": 4,
+      "on_failure": "manual_review",
+      "rules": [
+        {
+          "rule_id": "score_threshold",
+          "name": "Minimum Score Threshold",
+          "condition": "scoring.total_score >= 55",
+          "score_impact": 0,
+          "mandatory": true,
+          "rejection_reason": "Vendor score below minimum approval threshold"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# Zero external dependencies — pure Python 3.8+ stdlib only.
+# sqlite3, json, threading, http.server, hashlib, uuid, dataclasses — all built in.
+#
+# To run:
+#   python3 scripts/demo.py          # live demo
+#   python3 api/server.py            # REST API on :8080
+#   python3 tests/test_platform.py   # 116 tests
